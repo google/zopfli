@@ -553,7 +553,8 @@ pub fn deflate_part(
             in_data,
             start,
             end,
-            options.numiterations as usize,
+            // A negative count runs no iteration, as in C.
+            options.numiterations.max(0) as usize,
             &mut store,
         );
         totalcost += squeeze::calculate_block_size_auto_type(
