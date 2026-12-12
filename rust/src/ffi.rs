@@ -182,7 +182,11 @@ impl CBuffer {
             // SAFETY: `self.ptr` is either null or was allocated via malloc/realloc,
             // and `new_cap > 0`.
             let new_ptr = unsafe {
-                libc::realloc(self.ptr as *mut libc::c_void, new_cap) as *mut u8
+                if self.len == 0 {
+                    libc::malloc(new_cap) as *mut u8
+                } else {
+                    libc::realloc(self.ptr as *mut libc::c_void, new_cap) as *mut u8
+                }
             };
             if new_ptr.is_null() {
                 process::abort();
