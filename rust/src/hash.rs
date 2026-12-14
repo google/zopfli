@@ -18,31 +18,31 @@ const HASH_SENTINEL: i32 = -1;
 pub struct ZopfliHash {
     /// Hash value to index of its most recent occurrence.
     /// Size is always 65536, initialized to -1.
-    pub head: Vec<i32>,
+    pub(crate) head: Vec<i32>,
     /// Index to index of previous occurrence of same hash.
     /// Size is `window_size`, initialized to `i as u16` (prev[i] = i).
-    pub prev: Vec<u16>,
+    pub(crate) prev: Vec<u16>,
     /// Index to hash value at this index.
     /// Size is `window_size`, initialized to -1.
-    pub hashval: Vec<i32>,
+    pub(crate) hashval: Vec<i32>,
     /// Current rolling hash value.
-    pub val: i32,
+    pub(crate) val: i32,
 
     /// Secondary hash value to index of its most recent occurrence.
     /// Size is always 65536, initialized to -1.
-    pub head2: Vec<i32>,
+    pub(crate) head2: Vec<i32>,
     /// Index to index of previous occurrence of same secondary hash.
     /// Size is `window_size`, initialized to `i as u16` (prev2[i] = i).
-    pub prev2: Vec<u16>,
+    pub(crate) prev2: Vec<u16>,
     /// Index to secondary hash value at this index.
     /// Size is `window_size`, initialized to -1.
-    pub hashval2: Vec<i32>,
+    pub(crate) hashval2: Vec<i32>,
     /// Current secondary rolling hash value.
-    pub val2: i32,
+    pub(crate) val2: i32,
 
     /// Amount of repetitions of same byte after this index.
     /// Size is `window_size`, initialized to 0.
-    pub same: Vec<u16>,
+    pub(crate) same: Vec<u16>,
 }
 
 impl ZopfliHash {
@@ -175,5 +175,50 @@ impl ZopfliHash {
             self.prev2[hpos] = hpos as u16;
         }
         self.head2[val2_idx] = hpos as i32;
+    }
+
+    /// Returns the primary hash head table.
+    pub fn head(&self) -> &[i32] {
+        &self.head
+    }
+
+    /// Returns the primary hash previous-occurrence table.
+    pub fn prev(&self) -> &[u16] {
+        &self.prev
+    }
+
+    /// Returns the primary hash value history table.
+    pub fn hashval(&self) -> &[i32] {
+        &self.hashval
+    }
+
+    /// Returns the current rolling hash value.
+    pub fn val(&self) -> i32 {
+        self.val
+    }
+
+    /// Returns the secondary hash head table.
+    pub fn head2(&self) -> &[i32] {
+        &self.head2
+    }
+
+    /// Returns the secondary hash previous-occurrence table.
+    pub fn prev2(&self) -> &[u16] {
+        &self.prev2
+    }
+
+    /// Returns the secondary hash value history table.
+    pub fn hashval2(&self) -> &[i32] {
+        &self.hashval2
+    }
+
+    /// Returns the current secondary rolling hash value.
+    pub fn val2(&self) -> i32 {
+        self.val2
+    }
+
+    /// Returns the repetition count table.
+    pub fn same(&self) -> &[u16] {
+        &self.same
     }
 }

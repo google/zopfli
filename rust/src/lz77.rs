@@ -460,7 +460,7 @@ pub fn find_longest_match(
     while dist < crate::util::WINDOW_SIZE {
         let mut currentlength = 0;
 
-        if dist > 0 {
+        if dist > 0 && dist <= pos {
             let match_pos = pos - dist;
 
             if pos + bestlength >= state.blockend
@@ -468,7 +468,8 @@ pub fn find_longest_match(
                     // SAFETY: Left side of `||` short-circuits if `pos + bestlength >= blockend`.
                     // Thus, this block is evaluated only when `pos + bestlength < state.blockend`.
                     // Since `state.blockend <= array.len()`, `pos + bestlength < array.len()`.
-                    // Since `match_pos = pos - dist` and `dist > 0`, we have:
+                    // Since `0 < dist <= pos`, `match_pos = pos - dist` does not underflow and
+                    // satisfies `match_pos < pos`, so:
                     // `match_pos + bestlength < pos + bestlength < array.len()`.
                     // Therefore, both indices are within bounds.
                     *array.get_unchecked(pos + bestlength)
@@ -481,7 +482,8 @@ pub fn find_longest_match(
                 // SAFETY: `pos < state.blockend` is verified by the early return on entry,
                 // and `state.blockend <= array.len()` is asserted on entry. Since neither `pos`
                 // nor `state` is mutated, `pos < array.len()` holds.
-                // Since `match_pos = pos - dist` and `dist > 0`, `match_pos < pos < array.len()`.
+                // Since `0 < dist <= pos`, `match_pos = pos - dist` does not underflow and
+                // satisfies `match_pos < pos < array.len()`.
                 // Both indices are guaranteed to be within bounds.
                 if same0 >= MIN_MATCH
                     && unsafe { *array.get_unchecked(pos) == *array.get_unchecked(match_pos) }

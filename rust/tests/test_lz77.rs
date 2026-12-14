@@ -1,7 +1,8 @@
 //! Unit and validation tests for greedy LZ77 match-finding.
 
-use zopfli_rs::lz77::{UninitializedLz77Store, ZopfliBlockState};
-use zopfli_rs::util::SafeOptions;
+use zopfli_rs::hash::ZopfliHash;
+use zopfli_rs::lz77::{find_longest_match, UninitializedLz77Store, ZopfliBlockState};
+use zopfli_rs::util::{SafeOptions, WINDOW_SIZE};
 
 #[test]
 fn test_lz77_store_new() {
@@ -142,4 +143,26 @@ fn test_calculate_block_symbol_size_small_invalid_literal_do_not_panic() {
         2,
     );
     assert_eq!(size, 1);
+}
+
+#[test]
+fn test_find_longest_match_skips_distance_greater_than_pos() {
+    let data = b"abcxxxxxxxabcxxxxxxx";
+    let mut hash = ZopfliHash::new(WINDOW_SIZE);
+    hash.warmup(data, 0, data.len());
+    for i in 0..=10 {
+        hash.update(data, i, data.len());
+    }
+
+    let options = SafeOptions::default();
+    let mut state = ZopfliBlockState {
+        options: &options,
+        lmc: None,
+        blockstart: 0,
+        blockend: data.len(),
+    };
+
+    // At pos = 1, the hash chain for "abc" has dist = 10 > pos.
+    let (dist, len) = find_longest_match(&mut state, &hash, data, 1, 258, None);
+    assert_eq!((dist, len), (0, 1));
 }
