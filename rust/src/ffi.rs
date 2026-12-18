@@ -100,22 +100,40 @@ impl CZopfliLZ77Store {
     ///
     /// # Safety
     ///
-    /// - `self.litlens`, `self.dists`, and `self.pos` must be valid for reads of `self.size`
+    /// When `self.size > 0`:
+    /// - `self.litlens` and `self.dists` must be non-null and valid for reads of `self.size`
     ///   elements.
-    /// - If non-null, `self.ll_counts` and `self.d_counts` must be valid for reads of their
-    ///   respective cumulative block sizes (`NUM_LL` / `NUM_D` rounded up).
+    /// - If non-null, `self.pos` must be valid for reads of `self.size` elements.
+    /// - If non-null, `self.ll_counts` and `self.d_counts` must be valid for reads of
+    ///   `NUM_LL * self.size.div_ceil(NUM_LL)` and `NUM_D * self.size.div_ceil(NUM_D)` elements,
+    ///   respectively.
+    /// - Every non-null buffer pointer above must be properly aligned for its element type, point
+    ///   to initialized elements within a single allocated object, and have a total byte length
+    ///   `count * size_of::<T>() <= isize::MAX` (with the rounded counts not overflowing `usize`).
+    /// - All non-null pointed-to buffers must remain live and unmutated for the entire returned
+    ///   lifetime `'a`.
     pub unsafe fn as_view<'a>(&self) -> Lz77StoreView<'a> {
         if self.size == 0 {
             return Lz77StoreView::empty();
         }
 
-        // SAFETY: Pointer validity and aliasing requirements are guaranteed by caller contract.
-        let (litlens, dists, pos) = unsafe {
+        // SAFETY: `self.size > 0`; by `as_view`'s `# Safety` contract, `self.litlens` and
+        // `self.dists` are non-null, aligned, valid for reads of `self.size` initialized elements
+        // within a single allocation (`<= isize::MAX` bytes), and unmutated for `'a`.
+        let (litlens, dists) = unsafe {
             (
                 slice_from_c_raw_parts(self.litlens, self.size),
                 slice_from_c_raw_parts(self.dists, self.size),
-                slice_from_c_raw_parts(self.pos, self.size),
             )
+        };
+
+        let pos = if !self.pos.is_null() {
+            // SAFETY: `self.pos` is non-null (checked above); by `as_view`'s `# Safety` contract
+            // it is aligned, valid for reads of `self.size` initialized elements within a single
+            // allocation (`<= isize::MAX` bytes), and unmutated for `'a`.
+            unsafe { slice_from_c_raw_parts(self.pos, self.size) }
+        } else {
+            &[]
         };
 
         let ll_num = NUM_LL;
@@ -124,14 +142,20 @@ impl CZopfliLZ77Store {
         let d_size = d_num * self.size.div_ceil(d_num);
 
         let ll_counts = if !self.ll_counts.is_null() && ll_size > 0 {
-            // SAFETY: Guaranteed by caller contract for non-null `self.ll_counts`.
+            // SAFETY: `self.ll_counts` is non-null and `ll_size > 0` (checked above); by
+            // `as_view`'s `# Safety` contract it is aligned, valid for reads of `ll_size`
+            // initialized elements within a single allocation (`<= isize::MAX` bytes), and
+            // unmutated for `'a`.
             unsafe { slice_from_c_raw_parts(self.ll_counts, ll_size) }
         } else {
             &[]
         };
 
         let d_counts = if !self.d_counts.is_null() && d_size > 0 {
-            // SAFETY: Guaranteed by caller contract for non-null `self.d_counts`.
+            // SAFETY: `self.d_counts` is non-null and `d_size > 0` (checked above); by
+            // `as_view`'s `# Safety` contract it is aligned, valid for reads of `d_size`
+            // initialized elements within a single allocation (`<= isize::MAX` bytes), and
+            // unmutated for `'a`.
             unsafe { slice_from_c_raw_parts(self.d_counts, d_size) }
         } else {
             &[]
@@ -621,7 +645,9 @@ pub unsafe extern "C" fn Rust_ZopfliDeflatePart(
 /// # Safety
 ///
 /// - If `lz77` is `Some`, its internal buffer pointers must satisfy the safety invariants
-///   required by `CZopfliLZ77Store::as_view` (valid for reads of `lz77.size` elements).
+///   required by `CZopfliLZ77Store::as_view` for the duration of this call (`litlens` and `dists`
+///   valid for reads of `lz77.size` elements; `pos`, `ll_counts`, and `d_counts` either null or
+///   valid for reads).
 /// - `lstart` and `lend` must satisfy `lstart <= lend <= lz77.size`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliCalculateBlockSize(
@@ -640,8 +666,12 @@ pub unsafe extern "C" fn Rust_ZopfliCalculateBlockSize(
         0..=2 => btype,
         _ => return 0.0,
     };
+    if block_type == 0 && lstart < lend && lz77.pos.is_null() {
+        return 0.0;
+    }
     let caught = panic::catch_unwind(panic::AssertUnwindSafe(|| -> f64 {
-        // SAFETY: `lz77` validity is guaranteed by the caller safety contract.
+        // SAFETY: `lz77` satisfies `CZopfliLZ77Store::as_view`'s `# Safety` contract for the
+        // duration of this call per the caller contract, and `view` does not escape.
         let view = unsafe { lz77.as_view() };
         squeeze::calculate_block_size(&view, lstart, lend, block_type)
     }));
@@ -653,7 +683,9 @@ pub unsafe extern "C" fn Rust_ZopfliCalculateBlockSize(
 /// # Safety
 ///
 /// - If `lz77` is `Some`, its internal buffer pointers must satisfy the safety invariants
-///   required by `CZopfliLZ77Store::as_view` (valid for reads of `lz77.size` elements).
+///   required by `CZopfliLZ77Store::as_view` for the duration of this call (`litlens` and `dists`
+///   valid for reads of `lz77.size` elements; `pos`, `ll_counts`, and `d_counts` either null or
+///   valid for reads).
 /// - `lstart` and `lend` must satisfy `lstart <= lend <= lz77.size`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliCalculateBlockSizeAutoType(
@@ -667,8 +699,12 @@ pub unsafe extern "C" fn Rust_ZopfliCalculateBlockSizeAutoType(
     if lstart > lend || lend > lz77.size {
         return 0.0;
     }
+    if lstart < lend && lz77.pos.is_null() {
+        return 0.0;
+    }
     let caught = panic::catch_unwind(panic::AssertUnwindSafe(|| -> f64 {
-        // SAFETY: `lz77` validity is guaranteed by the caller safety contract.
+        // SAFETY: `lz77` satisfies `CZopfliLZ77Store::as_view`'s `# Safety` contract for the
+        // duration of this call per the caller contract, and `view` does not escape.
         let view = unsafe { lz77.as_view() };
         squeeze::calculate_block_size_auto_type(&view, lstart, lend)
     }));
