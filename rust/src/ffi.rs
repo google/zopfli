@@ -187,12 +187,38 @@ impl CBuffer {
     ///
     /// # Safety
     ///
-    /// If `ptr` is non-null, it must have been allocated via `libc::malloc`/`libc::realloc`
-    /// and be valid for reads and writes of `len` bytes.
+    /// The caller must ensure that:
+    /// - `ptr` is the base pointer (not an interior pointer) of a live allocation from
+    ///   `libc::malloc`, `libc::calloc`, or `libc::realloc` of at least `len` bytes;
+    /// - the first `len` bytes at `ptr` are initialized, and `len <= isize::MAX as usize`;
+    /// - ownership of the allocation passes to the returned `CBuffer`: nothing else reads,
+    ///   writes, or frees it until `into_raw` hands it back.
     unsafe fn from_raw(ptr: *mut u8, len: usize) -> Self {
         // Conservative initial capacity: assumes only `len` bytes are allocated.
         // Any append operation will immediately reallocate to a known power-of-two capacity.
         Self { ptr, len, capacity: len }
+    }
+
+    /// Takes ownership of a C caller's output array `(*out, outsize)`.
+    ///
+    /// If `outsize` is 0, `*out` is not read (it may be uninitialized) and the buffer starts
+    /// empty, as in C's `ZOPFLI_APPEND_DATA`, which mallocs a new array when the size is 0.
+    /// Returns `None` if `outsize > 0` and `*out` is null.
+    ///
+    /// # Safety
+    ///
+    /// If `outsize > 0` and `*out` is non-null, `*out` and `outsize` must satisfy the contract of
+    /// [`CBuffer::from_raw`].
+    unsafe fn from_c_output(out: &*mut u8, outsize: usize) -> Option<Self> {
+        if outsize == 0 {
+            return Some(Self { ptr: ptr::null_mut(), len: 0, capacity: 0 });
+        }
+        if out.is_null() {
+            return None;
+        }
+        // SAFETY: `outsize > 0` and `*out` is non-null (checked above), so the caller guarantees
+        // the contract of `from_raw`.
+        Some(unsafe { Self::from_raw(*out, outsize) })
     }
 
     /// Appends slice bytes, reallocating via `libc::realloc` when capacity is exceeded.
@@ -351,11 +377,7 @@ pub unsafe extern "C" fn Rust_ZopfliCleanLZ77Store(store: Option<&mut CZopfliLZ7
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `insize` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte length of `*out` (or be 0 if `*out` is
-///   null).
+/// The caller must uphold the contract of [`Rust_ZopfliCompress`].
 #[inline(always)]
 unsafe fn compress_helper<F>(
     options: Option<&CZopfliOptions>,
@@ -374,14 +396,17 @@ unsafe fn compress_helper<F>(
     if insize > 0 && in_data.is_null() {
         return;
     }
-    if (*out).is_null() && *outsize > 0 {
+    // SAFETY: If `*outsize > 0` and `*out` is non-null, the contract of `Rust_ZopfliCompress`
+    // makes `*out` the base pointer of a live malloc allocation of at least
+    // `*outsize <= isize::MAX` initialized bytes that nothing else accesses during the call.
+    let Some(mut c_buffer) = (unsafe { CBuffer::from_c_output(out, *outsize) }) else {
         return;
-    }
+    };
 
-    // SAFETY: Input slice validity guaranteed by caller safety contract.
+    // SAFETY: `in_data` is non-null if `insize > 0` (checked above), so the contract of
+    // `Rust_ZopfliCompress` makes it point to `insize <= isize::MAX` initialized bytes in one
+    // allocation that are not modified during the call.
     let data_slice = unsafe { slice_from_c_raw_parts(in_data, insize) };
-    // SAFETY: Output buffer validity guaranteed by caller safety contract.
-    let mut c_buffer = unsafe { CBuffer::from_raw(*out, *outsize) };
 
     let caught = panic::catch_unwind(panic::AssertUnwindSafe(|| -> Result<Vec<u8>, ()> {
         let safe_opts = options.to_safe();
@@ -392,19 +417,37 @@ unsafe fn compress_helper<F>(
 
     if let Ok(Ok(out_buffer)) = caught {
         c_buffer.extend_from_slice(&out_buffer);
-        c_buffer.into_raw(out, outsize);
     }
+    // On failure `c_buffer` is unchanged: this hands back the caller's array, or sets `*out` to
+    // null if `*outsize` was 0.
+    c_buffer.into_raw(out, outsize);
 }
 
 /// Compresses per deflate specification and appends the compressed result to the output.
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `insize` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte length of `*out` (or be 0 if `*out` is
-///   null).
+/// This is the contract of every function here that appends to a C output array
+/// (`*out`, `*outsize`); the others link to it. The caller must ensure that:
+/// - `in_data`: if `insize` is 0, `in_data` is not read. Otherwise, if `in_data` is null, the
+///   function returns without writing anything; if not, it points to `insize` initialized
+///   bytes in one live allocation, `insize <= isize::MAX as usize`, and these bytes are not
+///   modified during the call.
+/// - `*out` and `*outsize`, if `out` and `outsize` are `Some` and `*outsize > 0`: if `*out` is
+///   null, the function returns without writing anything; if not, `*out` is the base pointer
+///   of a live `libc::malloc`, `libc::calloc`, or `libc::realloc` allocation of at least
+///   `*outsize` initialized bytes, `*outsize <= isize::MAX as usize`, nothing else accesses or
+///   frees that allocation during the call, and it does not overlap `in_data[..insize]`.
+/// - If `*outsize` is 0, `*out` may be uninitialized: it is not read.
+/// - `options`, `out`, `outsize` (and `bp` for the deflate functions), when `Some`, point to
+///   valid values that do not overlap each other, `in_data[..insize]`, or the `*out`
+///   allocation.
+///
+/// If `options`, `out`, or `outsize` is `None`, or on an early return above, nothing is
+/// written. Otherwise `*out` and `*outsize` are overwritten with the output array, which the
+/// caller owns and must free with `libc::free`. If compression fails (for example, an invalid
+/// `output_type`), the array keeps its previous contents; if `*outsize` was 0, `*out` is set
+/// to null or to an allocation that the caller must free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliCompress(
     options: Option<&CZopfliOptions>,
@@ -433,7 +476,7 @@ pub unsafe extern "C" fn Rust_ZopfliCompress(
         }
     };
 
-    // SAFETY: Preconditions forwarded directly to `compress_helper`.
+    // SAFETY: The caller upholds the contract above, which is also `compress_helper`'s.
     unsafe {
         compress_helper(options, in_data, insize, out, outsize, compress_fn);
     }
@@ -443,11 +486,7 @@ pub unsafe extern "C" fn Rust_ZopfliCompress(
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `insize` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte length of `*out` (or be 0 if `*out` is
-///   null).
+/// The caller must uphold the contract of [`Rust_ZopfliCompress`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliGzipCompress(
     options: Option<&CZopfliOptions>,
@@ -456,7 +495,8 @@ pub unsafe extern "C" fn Rust_ZopfliGzipCompress(
     out: Option<&mut *mut u8>,
     outsize: Option<&mut libc::size_t>,
 ) {
-    // SAFETY: Preconditions forwarded directly to `compress_helper`.
+    // SAFETY: The caller upholds the contract of `Rust_ZopfliCompress`, which is also
+    // `compress_helper`'s.
     unsafe {
         compress_helper(options, in_data, insize, out, outsize, gzip_compress);
     }
@@ -466,11 +506,7 @@ pub unsafe extern "C" fn Rust_ZopfliGzipCompress(
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `insize` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte length of `*out` (or be 0 if `*out` is
-///   null).
+/// The caller must uphold the contract of [`Rust_ZopfliCompress`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliZlibCompress(
     options: Option<&CZopfliOptions>,
@@ -479,7 +515,8 @@ pub unsafe extern "C" fn Rust_ZopfliZlibCompress(
     out: Option<&mut *mut u8>,
     outsize: Option<&mut libc::size_t>,
 ) {
-    // SAFETY: Preconditions forwarded directly to `compress_helper`.
+    // SAFETY: The caller upholds the contract of `Rust_ZopfliCompress`, which is also
+    // `compress_helper`'s.
     unsafe {
         compress_helper(options, in_data, insize, out, outsize, zlib_compress);
     }
@@ -489,12 +526,8 @@ pub unsafe extern "C" fn Rust_ZopfliZlibCompress(
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `in_len` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte length of `*out` (or be 0 if `*out` is
-///   null).
-/// - If `bp` is `Some`, `*bp` must contain a bit offset in `0..=7`.
+/// The caller must uphold the contract of [`Rust_ZopfliDeflate`], with `in_len` as the input
+/// length.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 unsafe fn deflate_helper<F>(
@@ -522,9 +555,12 @@ unsafe fn deflate_helper<F>(
     if in_len > 0 && in_data.is_null() {
         return;
     }
-    if (*out).is_null() && *outsize > 0 {
+    // SAFETY: If `*outsize > 0` and `*out` is non-null, the contract of `Rust_ZopfliDeflate`
+    // makes `*out` the base pointer of a live malloc allocation of at least
+    // `*outsize <= isize::MAX` initialized bytes that nothing else accesses during the call.
+    let Some(mut c_buffer) = (unsafe { CBuffer::from_c_output(out, *outsize) }) else {
         return;
-    }
+    };
 
     let block_type = match btype {
         0 => BlockType::Uncompressed,
@@ -532,10 +568,10 @@ unsafe fn deflate_helper<F>(
         _ => BlockType::DynamicTree,
     };
 
-    // SAFETY: Input slice validity guaranteed by caller safety contract.
+    // SAFETY: `in_data` is non-null if `in_len > 0` (checked above), so the contract of
+    // `Rust_ZopfliDeflate` makes it point to `in_len <= isize::MAX` initialized bytes in one
+    // allocation that are not modified during the call.
     let in_slice = unsafe { slice_from_c_raw_parts(in_data, in_len) };
-    // SAFETY: Output buffer validity guaranteed by caller safety contract.
-    let mut c_buffer = unsafe { CBuffer::from_raw(*out, *outsize) };
     let old_bp = *bp;
     let old_len = c_buffer.len;
     let old_last = c_buffer.as_slice().last().copied();
@@ -567,12 +603,8 @@ unsafe fn deflate_helper<F>(
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `insize` bytes.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte size of `*out` (or be 0 if `*out` is
-///   null).
-/// - If `bp` is `Some`, `*bp` must contain a bit offset in `0..=7`.
+/// The caller must uphold the contract of [`Rust_ZopfliCompress`], and if `bp` is `Some`,
+/// `*bp` must contain a bit offset in `0..=7`. If `bp` is `None`, nothing is written.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliDeflate(
     options: Option<&CZopfliOptions>,
@@ -592,7 +624,7 @@ pub unsafe extern "C" fn Rust_ZopfliDeflate(
         deflate(opts, bt, final_block != 0, data, local_bp, buffer)
     };
 
-    // SAFETY: Preconditions forwarded to `deflate_helper`.
+    // SAFETY: The caller upholds the contract above, which is also `deflate_helper`'s.
     unsafe {
         deflate_helper(options, btype, in_data, insize, bp, out, outsize, deflate_fn);
     }
@@ -603,13 +635,9 @@ pub unsafe extern "C" fn Rust_ZopfliDeflate(
 ///
 /// # Safety
 ///
-/// - `in_data` must be valid for reads of `inend` bytes.
-/// - `instart` must be `<= inend`.
-/// - If `out` is `Some`, `*out` must be null or point to a buffer of at least `*outsize` bytes
-///   allocated via `libc::malloc`/`libc::realloc`.
-/// - If `outsize` is `Some`, `*outsize` must match the byte size of `*out` (or be 0 if `*out` is
-///   null).
-/// - If `bp` is `Some`, `*bp` must contain a bit offset in `0..=7`.
+/// The caller must uphold the contract of [`Rust_ZopfliCompress`] with `inend` as the input
+/// length (`insize`), and if `bp` is `Some`, `*bp` must contain a bit offset in `0..=7`. If
+/// `instart > inend` or `bp` is `None`, nothing is written.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Rust_ZopfliDeflatePart(
     options: Option<&CZopfliOptions>,
@@ -634,7 +662,8 @@ pub unsafe extern "C" fn Rust_ZopfliDeflatePart(
         deflate_part(opts, bt, final_block != 0, data, instart, inend, local_bp, buffer)
     };
 
-    // SAFETY: Preconditions forwarded to `deflate_helper`.
+    // SAFETY: `instart <= inend` (checked above), and the caller upholds the contract above,
+    // which is `deflate_helper`'s with `inend` as the input length.
     unsafe {
         deflate_helper(options, btype, in_data, inend, bp, out, outsize, deflate_fn);
     }
