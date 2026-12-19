@@ -193,6 +193,9 @@ pub fn calculate_bit_lengths(
     if bitlengths.len() != n {
         return Err(Error::SliceLengthMismatch);
     }
+    if maxbits < 1 {
+        return Err(Error::TooFewMaxBits);
+    }
 
     unlimited_code_lengths(count, bitlengths)?;
 
