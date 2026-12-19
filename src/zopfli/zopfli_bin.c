@@ -25,6 +25,8 @@ decompressor.
 */
 
 #include <assert.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,7 +164,15 @@ int main(int argc, char* argv[]) {
     else if (StringsEqual(arg, "--splitlast"))  /* Ignore */;
     else if (arg[0] == '-' && arg[1] == '-' && arg[2] == 'i'
         && arg[3] >= '0' && arg[3] <= '9') {
-      options.numiterations = atoi(arg + 3);
+      char* end;
+      long n;
+      errno = 0;
+      n = strtol(arg + 3, &end, 10);
+      if (*end != '\0' || errno == ERANGE || n > INT_MAX) {
+        fprintf(stderr, "Error: invalid number of iterations: %s\n", arg);
+        return EXIT_FAILURE;
+      }
+      options.numiterations = (int)n;
     }
     else if (StringsEqual(arg, "-h")) {
       fprintf(stderr,
@@ -181,11 +191,16 @@ int main(int argc, char* argv[]) {
           "  --splitlast   ignored, left for backwards compatibility\n");
       return 0;
     }
+    else if (arg[0] == '-') {
+      fprintf(stderr, "Error: unknown option: %s\nFor help, type: %s -h\n",
+              arg, argv[0]);
+      return EXIT_FAILURE;
+    }
   }
 
   if (options.numiterations < 1) {
     fprintf(stderr, "Error: must have 1 or more iterations\n");
-    return 0;
+    return EXIT_FAILURE;
   }
 
   for (i = 1; i < argc; i++) {
@@ -213,6 +228,7 @@ int main(int argc, char* argv[]) {
   if (!filename) {
     fprintf(stderr,
             "Please provide filename\nFor help, type: %s -h\n", argv[0]);
+    return EXIT_FAILURE;
   }
 
   return 0;
