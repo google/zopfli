@@ -166,3 +166,81 @@ fn test_find_longest_match_skips_distance_greater_than_pos() {
     let (dist, len) = find_longest_match(&mut state, &hash, data, 1, 258, None);
     assert_eq!((dist, len), (0, 1));
 }
+
+#[test]
+fn test_lz77_get_byte_range_wraps_u32_literal() {
+    let litlens = [u16::from(b'a'), u16::from(b'b')];
+    let dists = [0u16, 0u16];
+    let pos = [u32::MAX - 2, 1];
+    let view = zopfli_rs::lz77::Lz77StoreView {
+        litlens: &litlens,
+        dists: &dists,
+        pos: &pos,
+        data: b"",
+        ll_counts: &[],
+        d_counts: &[],
+    };
+
+    assert_eq!(zopfli_rs::squeeze::lz77_get_byte_range(&view, 0, 2), 5);
+}
+
+#[test]
+fn test_lz77_get_byte_range_wraps_u32_match() {
+    let litlens = [u16::from(b'a'), 10];
+    let dists = [0u16, 4];
+    let pos = [u32::MAX - 10, 4];
+    let view = zopfli_rs::lz77::Lz77StoreView {
+        litlens: &litlens,
+        dists: &dists,
+        pos: &pos,
+        data: b"",
+        ll_counts: &[],
+        d_counts: &[],
+    };
+
+    assert_eq!(zopfli_rs::squeeze::lz77_get_byte_range(&view, 0, 2), 25);
+}
+
+#[test]
+fn test_lz77_get_byte_range_wraps_u32_end_addition() {
+    let litlens = [u16::from(b'a'), 10];
+    let dists = [0u16, 4];
+    let pos = [u32::MAX - 5, u32::MAX - 1];
+    let view = zopfli_rs::lz77::Lz77StoreView {
+        litlens: &litlens,
+        dists: &dists,
+        pos: &pos,
+        data: b"",
+        ll_counts: &[],
+        d_counts: &[],
+    };
+
+    assert_eq!(zopfli_rs::squeeze::lz77_get_byte_range(&view, 0, 2), 14);
+}
+
+#[test]
+fn test_calculate_block_size_uncompressed_wraps_u32() {
+    let litlens = [u16::from(b'a'), u16::from(b'b')];
+    let dists = [0u16, 0u16];
+    let pos = [u32::MAX - 2, 1];
+    let view = zopfli_rs::lz77::Lz77StoreView {
+        litlens: &litlens,
+        dists: &dists,
+        pos: &pos,
+        data: b"",
+        ll_counts: &[],
+        d_counts: &[],
+    };
+
+    // 5 uncompressed bytes = 1 stored block header (5 bytes = 40 bits) + 5 data bytes (40 bits).
+    assert_eq!(zopfli_rs::squeeze::calculate_block_size(&view, 0, 2, 0), 80.0);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[should_panic(expected = "exceeds u32::MAX")]
+fn test_store_lit_len_dist_panics_above_u32_max() {
+    let data = b"a";
+    let mut store = UninitializedLz77Store::new().initialize(data);
+    store.store_lit_len_dist(b'a' as u16, 0, (u32::MAX as usize) + 1);
+}

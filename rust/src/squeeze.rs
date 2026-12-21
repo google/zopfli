@@ -627,8 +627,8 @@ pub fn lz77_get_byte_range(store: &Lz77StoreView<'_>, lstart: usize, lend: usize
         return 0;
     }
     let l = lend - 1;
-    let elem_len = if store.dists[l] == 0 { 1 } else { store.litlens[l] as usize };
-    (store.pos[l] as usize + elem_len) - store.pos[lstart] as usize
+    let elem_len = if store.dists[l] == 0 { 1 } else { u32::from(store.litlens[l]) };
+    store.pos[l].wrapping_add(elem_len).wrapping_sub(store.pos[lstart]) as usize
 }
 
 /// Populates the bit length arrays for a fixed Huffman tree.

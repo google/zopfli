@@ -83,9 +83,11 @@ impl<'a> Lz77Store<'a> {
             }
         }
 
+        let pos_u32 = u32::try_from(pos)
+            .expect("Lz77Store position exceeds u32::MAX; rebase input slice before storing");
         self.litlens.push(length);
         self.dists.push(dist);
-        self.pos.push(pos as u32);
+        self.pos.push(pos_u32);
 
         if dist == 0 {
             self.ll_counts[llstart + length as usize] += 1;

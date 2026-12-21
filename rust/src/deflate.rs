@@ -19,7 +19,7 @@ use crate::util::{
     BlockType, SafeOptions, MACRO_BLOCK_SIZE, MIN_LENGTH_SYMBOL, NUM_D, NUM_LL, RLE_CODE_COPY,
     RLE_CODE_ZERO_11_138, RLE_CODE_ZERO_3_10, RLE_COPY_EXTRA_BITS, RLE_COPY_MAX, RLE_COPY_MIN,
     RLE_COPY_THRESHOLD, RLE_ZERO_17_EXTRA_BITS, RLE_ZERO_17_MAX, RLE_ZERO_17_MIN,
-    RLE_ZERO_18_EXTRA_BITS, RLE_ZERO_18_MAX, RLE_ZERO_18_MIN,
+    RLE_ZERO_18_EXTRA_BITS, RLE_ZERO_18_MAX, RLE_ZERO_18_MIN, WINDOW_MASK, WINDOW_SIZE,
 };
 use std::cmp;
 use std::ops::IndexMut;
@@ -473,7 +473,34 @@ pub fn deflate_part(
     if btype == BlockType::Uncompressed {
         add_non_compressed_block(final_block, in_data, instart, inend, bp, out);
         return Ok(());
-    } else if btype == BlockType::FixedTree {
+    }
+
+    // Rebase `in_data` to a `WINDOW_SIZE`-aligned offset that retains the full preceding
+    // lookback dictionary. Because `base` is a multiple of `WINDOW_SIZE`, all
+    // `pos & WINDOW_MASK` hash indices match the unshifted input while keeping `Lz77Store.pos`
+    // within `u32::MAX` for macroblocks at or past 4 GiB.
+    let base = instart.saturating_sub(WINDOW_SIZE) & !WINDOW_MASK;
+    let local_instart = instart - base;
+    let local_inend = inend - base;
+
+    // If a direct caller passes a single span wider than `u32::MAX`, chunk it into macroblocks
+    // like `deflate()` so `Lz77Store.pos` cannot overflow `u32`.
+    if local_inend > u32::MAX as usize {
+        let mut i = instart;
+        while i < inend {
+            let size = cmp::min(inend - i, MACRO_BLOCK_SIZE);
+            let chunk_final = final_block && (i + size >= inend);
+            deflate_part(options, btype, chunk_final, in_data, i, i + size, bp, out)?;
+            i += size;
+        }
+        return Ok(());
+    }
+
+    let in_data = &in_data[base..inend];
+    let instart = local_instart;
+    let inend = local_inend;
+
+    if btype == BlockType::FixedTree {
         let mut store = UninitializedLz77Store::new().initialize(in_data);
         let mut s = ZopfliBlockState {
             options,
