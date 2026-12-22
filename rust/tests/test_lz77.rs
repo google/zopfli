@@ -244,3 +244,52 @@ fn test_store_lit_len_dist_panics_above_u32_max() {
     let mut store = UninitializedLz77Store::new().initialize(data);
     store.store_lit_len_dist(b'a' as u16, 0, (u32::MAX as usize) + 1);
 }
+
+#[test]
+fn test_trace_backwards_empty_returns_empty_path() {
+    assert_eq!(zopfli_rs::squeeze::trace_backwards(0, &[]), Vec::<u16>::new());
+}
+
+#[test]
+fn test_trace_backwards_reconstructs_valid_path() {
+    // Traces 5 -> 2 -> 1 -> 0 (indices 3 and 4 are unvisited and remain 0).
+    let length_array = [0u16, 1, 1, 0, 0, 3];
+    assert_eq!(zopfli_rs::squeeze::trace_backwards(5, &length_array), vec![1, 1, 3]);
+}
+
+#[test]
+fn test_trace_backwards_allows_max_match() {
+    let max_match = zopfli_rs::util::MAX_MATCH;
+    let max_match_u16 = u16::try_from(max_match).unwrap();
+    let mut length_array = vec![0u16; max_match + 1];
+    length_array[max_match] = max_match_u16;
+    assert_eq!(zopfli_rs::squeeze::trace_backwards(max_match, &length_array), vec![max_match_u16]);
+}
+
+#[test]
+#[should_panic(expected = "must be non-zero")]
+fn test_trace_backwards_panics_on_zero_length_at_end() {
+    let _ = zopfli_rs::squeeze::trace_backwards(1, &[0, 0]);
+}
+
+#[test]
+#[should_panic(expected = "must be non-zero")]
+fn test_trace_backwards_panics_on_zero_length_mid_path() {
+    let _ = zopfli_rs::squeeze::trace_backwards(4, &[0, 1, 0, 1, 2]);
+}
+
+#[test]
+#[should_panic(expected = "exceeds remaining index")]
+fn test_trace_backwards_panics_on_length_exceeding_index() {
+    let _ = zopfli_rs::squeeze::trace_backwards(1, &[0, 2]);
+}
+
+#[test]
+#[should_panic(expected = "exceeds MAX_MATCH")]
+fn test_trace_backwards_panics_on_length_exceeding_max_match() {
+    let oversize = zopfli_rs::util::MAX_MATCH + 1;
+    let oversize_u16 = u16::try_from(oversize).unwrap();
+    let mut length_array = vec![0u16; oversize + 1];
+    length_array[oversize] = oversize_u16;
+    let _ = zopfli_rs::squeeze::trace_backwards(oversize, &length_array);
+}

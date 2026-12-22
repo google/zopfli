@@ -733,19 +733,30 @@ pub fn get_best_lengths<'a>(
 }
 
 /// Traces backward from the end of the block using the `length_array` to reconstruct the path.
+///
+/// # Panics
+///
+/// Panics if `size > 0` and `size >= length_array.len()`, or if any visited entry in
+/// `length_array` is `0`, exceeds the remaining index, or exceeds [`crate::util::MAX_MATCH`].
 pub fn trace_backwards(size: usize, length_array: &[u16]) -> Vec<u16> {
     let mut path = Vec::new();
     if size == 0 {
         return path;
     }
+    let length_array = &length_array[..=size];
     let mut index = size;
     loop {
         let length = length_array[index];
+        let step = usize::from(length);
+        assert!(step != 0, "length_array[{index}] must be non-zero");
+        assert!(step <= index, "length_array[{index}] ({length}) exceeds remaining index {index}");
+        assert!(
+            step <= crate::util::MAX_MATCH,
+            "length_array[{index}] ({length}) exceeds MAX_MATCH ({})",
+            crate::util::MAX_MATCH
+        );
         path.push(length);
-        debug_assert!(length as usize <= index);
-        debug_assert!(length as usize <= crate::util::MAX_MATCH);
-        debug_assert!(length != 0);
-        index -= length as usize;
+        index -= step;
         if index == 0 {
             break;
         }
