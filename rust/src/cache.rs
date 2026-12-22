@@ -2,10 +2,15 @@
 
 #![forbid(unsafe_code)]
 
+use std::ops::Range;
+
 use crate::util::MIN_MATCH;
 
 /// The length of cached longest matches.
 pub const ZOPFLI_CACHE_LENGTH: usize = 8;
+
+/// Number of bytes stored per position in `ZopfliLongestMatchCache::sublen`.
+const CACHE_ENTRY_BYTES: usize = ZOPFLI_CACHE_LENGTH * 3;
 
 /// Longest match cache to speed up finding matches.
 #[derive(Debug, Clone)]
@@ -21,11 +26,28 @@ pub struct ZopfliLongestMatchCache {
 impl ZopfliLongestMatchCache {
     /// Initializes a new cache with the specified blocksize.
     pub fn new(blocksize: usize) -> Self {
+        let sublen_len = blocksize
+            .checked_mul(CACHE_ENTRY_BYTES)
+            .expect("ZopfliLongestMatchCache sublen buffer size overflow");
         Self {
             length: vec![1; blocksize],
             dist: vec![0; blocksize],
-            sublen: vec![0; ZOPFLI_CACHE_LENGTH * 3 * blocksize],
+            sublen: vec![0; sublen_len],
         }
+    }
+
+    fn cache_entry_range(pos: usize) -> Option<Range<usize>> {
+        let start = pos.checked_mul(CACHE_ENTRY_BYTES)?;
+        let end = start.checked_add(CACHE_ENTRY_BYTES)?;
+        Some(start..end)
+    }
+
+    fn cache_entry(&self, pos: usize) -> Option<&[u8]> {
+        self.sublen.get(Self::cache_entry_range(pos)?)
+    }
+
+    fn cache_entry_mut(&mut self, pos: usize) -> Option<&mut [u8]> {
+        self.sublen.get_mut(Self::cache_entry_range(pos)?)
     }
 
     /// Stores sublen array in the cache.
@@ -34,16 +56,13 @@ impl ZopfliLongestMatchCache {
             return;
         }
 
-        let cache_idx = ZOPFLI_CACHE_LENGTH * pos * 3;
-        if cache_idx + ZOPFLI_CACHE_LENGTH * 3 > self.sublen.len() {
-            return;
-        }
-
         if length < MIN_MATCH {
             return;
         }
 
-        let cache = &mut self.sublen[cache_idx..cache_idx + ZOPFLI_CACHE_LENGTH * 3];
+        let Some(cache) = self.cache_entry_mut(pos) else {
+            return;
+        };
         let mut j = 0;
         let mut bestlength = 0;
 
@@ -81,14 +100,12 @@ impl ZopfliLongestMatchCache {
             return;
         }
 
-        let cache_idx = ZOPFLI_CACHE_LENGTH * pos * 3;
-        if cache_idx + ZOPFLI_CACHE_LENGTH * 3 > self.sublen.len() {
+        let Some(cache) = self.cache_entry(pos) else {
             return;
-        }
+        };
 
         let maxlength = self.max_cached_sublen(pos, length) as usize;
         let mut prevlength = 0;
-        let cache = &self.sublen[cache_idx..cache_idx + ZOPFLI_CACHE_LENGTH * 3];
 
         for chunk in cache.chunks_exact(3) {
             let len_val = (chunk[0] as usize) + 3;
@@ -111,12 +128,10 @@ impl ZopfliLongestMatchCache {
             return 0;
         }
 
-        let cache_idx = ZOPFLI_CACHE_LENGTH * pos * 3;
-        if cache_idx + ZOPFLI_CACHE_LENGTH * 3 > self.sublen.len() {
+        let Some(cache) = self.cache_entry(pos) else {
             return 0;
-        }
+        };
 
-        let cache = &self.sublen[cache_idx..cache_idx + ZOPFLI_CACHE_LENGTH * 3];
         if cache[1] == 0 && cache[2] == 0 {
             return 0; // No sublen cached.
         }
