@@ -95,18 +95,19 @@ static void SaveFile(const char* filename,
 
 /*
 outfilename: filename to write output to, or 0 to write to stdout instead
+Returns 1 on success, or 0 if the input could not be loaded.
 */
-static void CompressFile(const ZopfliOptions* options,
-                         ZopfliFormat output_type,
-                         const char* infilename,
-                         const char* outfilename) {
+static int CompressFile(const ZopfliOptions* options,
+                        ZopfliFormat output_type,
+                        const char* infilename,
+                        const char* outfilename) {
   unsigned char* in;
   size_t insize;
   unsigned char* out = 0;
   size_t outsize = 0;
   if (!LoadFile(infilename, &in, &insize)) {
     fprintf(stderr, "Invalid filename: %s\n", infilename);
-    return;
+    return 0;
   }
 
   ZopfliCompress(options, output_type, in, insize, &out, &outsize);
@@ -123,6 +124,7 @@ static void CompressFile(const ZopfliOptions* options,
 
   free(out);
   free(in);
+  return 1;
 }
 
 /*
@@ -146,6 +148,7 @@ int main(int argc, char* argv[]) {
   ZopfliFormat output_type = ZOPFLI_FORMAT_GZIP;
   const char* filename = 0;
   int output_to_stdout = 0;
+  int exit_status = EXIT_SUCCESS;
   int i;
 
   ZopfliInitOptions(&options);
@@ -205,7 +208,9 @@ int main(int argc, char* argv[]) {
       if (options.verbose && outfilename) {
         fprintf(stderr, "Saving to: %s\n", outfilename);
       }
-      CompressFile(&options, output_type, filename, outfilename);
+      if (!CompressFile(&options, output_type, filename, outfilename)) {
+        exit_status = EXIT_FAILURE;
+      }
       free(outfilename);
     }
   }
@@ -215,5 +220,5 @@ int main(int argc, char* argv[]) {
             "Please provide filename\nFor help, type: %s -h\n", argv[0]);
   }
 
-  return 0;
+  return exit_status;
 }
