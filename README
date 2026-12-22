@@ -31,9 +31,10 @@ To build zopfli, compile all .c source files under src/zopfli to a single binary
 with C, and link to the standard C math library, e.g.:
 gcc src/zopfli/*.c -O2 -W -Wall -Wextra -Wno-unused-function -ansi -pedantic -lm -o zopfli
 
-A makefile is provided as well, but only for linux. Use "make" to build the
-binary, "make libzopfli" to build it as a shared library. For other platforms,
-please use the build instructions above instead.
+Use "make zopfli" to build the binary on Linux or macOS. On Linux, use
+"make libzopfli" to build the shared library. Plain "make" also builds shared
+libraries with the Linux linker flag "-soname". On other platforms, use the
+compiler command above to build the binary.
 
 Zopfli Compression Algorithm was created by Lode Vandevenne and Jyrki
 Alakuijala, based on an algorithm by Jyrki Alakuijala.
