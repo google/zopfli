@@ -1,6 +1,7 @@
 //! Unit tests for the DEFLATE stream coding and low-level bit writing engine.
 
 use zopfli_rs::deflate::{deflate, deflate_part};
+use zopfli_rs::squeeze::optimize_huffman_for_rle;
 use zopfli_rs::util::{BlockType, SafeOptions};
 
 #[test]
@@ -97,4 +98,20 @@ fn test_deflate_splits_at_256kib_macroblock() {
         whole_out.len(),
         split_out.len(),
     );
+}
+
+#[test]
+fn test_optimize_huffman_for_rle_stride_sum_overflow() {
+    let m = usize::MAX;
+    let mut counts = [m, m - 1, m - 2, m - 3, 1];
+    optimize_huffman_for_rle(&mut counts);
+    assert_eq!(counts, [m - 1, m - 1, m - 1, m - 1, 1]);
+}
+
+#[test]
+fn test_optimize_huffman_for_rle_window_limit_overflow() {
+    let m = usize::MAX;
+    let mut counts = [1, m, m - 1, m - 2, m - 3, 1];
+    optimize_huffman_for_rle(&mut counts);
+    assert_eq!(counts, [1, m - 1, m - 1, m - 1, m - 1, 1]);
 }

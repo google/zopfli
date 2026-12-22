@@ -85,7 +85,8 @@ pub fn calculate_entropy(count: &[usize], bitlengths: &mut [f64]) -> Result<(), 
 
     let k_inv_log2 = 1.4426950408889;
     const EPSILON: f64 = -1e-5;
-    let sum: usize = count.iter().sum();
+    // Widen to u128 so summing arbitrary usize counts cannot overflow or wrap.
+    let sum: u128 = count.iter().map(|&c| c as u128).sum();
 
     let log2sum =
         if sum == 0 { (n as f64).ln() * k_inv_log2 } else { (sum as f64).ln() * k_inv_log2 };

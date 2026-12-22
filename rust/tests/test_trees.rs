@@ -155,3 +155,28 @@ fn test_lengths_to_symbols_overflow() {
     let res = lengths_to_symbols(&lengths, 32, &mut symbols);
     assert!(res.is_ok() || res.is_err());
 }
+
+#[test]
+fn test_calculate_entropy_sum_overflow_equal_max() {
+    let count = [usize::MAX, usize::MAX];
+    let mut bitlengths = [0.0; 2];
+    let res = calculate_entropy(&count, &mut bitlengths);
+    assert!(res.is_ok());
+
+    for &len in &bitlengths {
+        assert!((len - 1.0).abs() < 1e-5, "expected ~1.0, got {len}");
+    }
+}
+
+#[test]
+fn test_calculate_entropy_sum_wrap_not_negative() {
+    let half = usize::MAX / 2 + 10;
+    let count = [half, half];
+    let mut bitlengths = [0.0; 2];
+    let res = calculate_entropy(&count, &mut bitlengths);
+    assert!(res.is_ok());
+
+    for &len in &bitlengths {
+        assert!((len - 1.0).abs() < 1e-5, "expected ~1.0, got {len}");
+    }
+}

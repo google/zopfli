@@ -479,9 +479,10 @@ pub fn optimize_huffman_for_rle(counts: &mut [usize]) {
         }
     }
 
+    // Widen intermediate sums to u128 so counts near usize::MAX cannot overflow or wrap.
     stride = 0;
     let mut limit = counts[0];
-    let mut sum = 0;
+    let mut sum: u128 = 0;
     for i in 0..length + 1 {
         let abs_diff = if i == length {
             0
@@ -493,7 +494,10 @@ pub fn optimize_huffman_for_rle(counts: &mut [usize]) {
 
         if i == length || good_for_rle[i] || abs_diff >= 4 {
             if stride >= 4 || (stride >= 3 && sum == 0) {
-                let mut count = (sum + stride / 2) / stride;
+                let stride_u128 = stride as u128;
+                // Safe cast: sum is the sum of `stride` usize values, so the rounded
+                // mean never exceeds usize::MAX.
+                let mut count = ((sum + stride_u128 / 2) / stride_u128) as usize;
                 if count < 1 {
                     count = 1;
                 }
@@ -507,7 +511,13 @@ pub fn optimize_huffman_for_rle(counts: &mut [usize]) {
             stride = 0;
             sum = 0;
             if i < length.saturating_sub(3) {
-                limit = (counts[i] + counts[i + 1] + counts[i + 2] + counts[i + 3] + 2) / 4;
+                // Safe cast: (4 * usize::MAX + 2) / 4 == usize::MAX.
+                let window_sum = counts[i] as u128
+                    + counts[i + 1] as u128
+                    + counts[i + 2] as u128
+                    + counts[i + 3] as u128
+                    + 2;
+                limit = (window_sum / 4) as usize;
             } else if i < length {
                 limit = counts[i];
             } else {
@@ -516,7 +526,7 @@ pub fn optimize_huffman_for_rle(counts: &mut [usize]) {
         }
         stride += 1;
         if i != length {
-            sum += counts[i];
+            sum += counts[i] as u128;
         }
     }
 }
