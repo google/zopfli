@@ -250,13 +250,7 @@ pub fn split_simple(
     if block_size == 0 || _in_data.is_empty() || instart >= inend {
         return Vec::new();
     }
-    let mut splitpoints = Vec::new();
-    let mut i = instart;
-    while i < inend {
-        splitpoints.push(i);
-        i += block_size;
-    }
-    splitpoints
+    (instart..inend).step_by(block_size).collect()
 }
 
 #[cfg(test)]
