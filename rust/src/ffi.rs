@@ -786,20 +786,35 @@ pub unsafe extern "C" fn zopfli_free_buffer(buffer: *mut u8) {
     }
 }
 
-/// Helper to safely create a slice from a raw C pointer and size.
-/// Handles null pointers and zero sizes by returning an empty slice.
+/// Helper to create a slice from a raw C pointer and element count.
+///
+/// Returns an empty slice when `size == 0` (even if `ptr` is null).
+/// Panics if `size > 0` and either `ptr` is null or `size * size_of::<T>()` exceeds
+/// `isize::MAX as usize` (which aborts when unwinding across `extern "C"`).
 ///
 /// # Safety
 ///
-/// - `ptr` must be properly aligned and valid for reads of `size` elements of type `T`.
-/// - `size * size_of::<T>()` must not exceed `isize::MAX as usize`.
+/// - If `size > 0`, `ptr` must be properly aligned and valid for reads of `size` initialized
+///   elements of type `T` within a single allocated object, and remain live and unmutated for
+///   `'a`.
+/// - If `size > 0` and `ptr` is null, or `size * size_of::<T>()` exceeds `isize::MAX as usize`,
+///   this function panics.
 pub unsafe fn slice_from_c_raw_parts<'a, T>(ptr: *const T, size: libc::size_t) -> &'a [T] {
     if size == 0 {
         &[]
     } else {
-        assert!(!ptr.is_null());
-        // SAFETY: `ptr` is non-null (asserted) and valid for reads of `size` elements per contract.
-        // Total size does not wrap isize::MAX as it fits in addressable memory allocated by caller.
+        assert!(
+            !ptr.is_null(),
+            "slice_from_c_raw_parts: ptr must be non-null when size > 0"
+        );
+        assert!(
+            size.checked_mul(size_of::<T>())
+                .is_some_and(|bytes| bytes <= isize::MAX as usize),
+            "slice_from_c_raw_parts: total byte size exceeds isize::MAX"
+        );
+        // SAFETY: `ptr` is non-null (asserted), `size * size_of::<T>() <= isize::MAX` (asserted),
+        // and per caller contract `ptr` is aligned and valid for reads of `size` initialized
+        // elements within a single allocated object and unmutated for `'a`.
         unsafe { slice::from_raw_parts(ptr, size) }
     }
 }
