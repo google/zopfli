@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use zopfli_rs::symbols::*;
+use zopfli_rs::util::WINDOW_SIZE;
 
 #[test]
 fn test_dist_lookups_small() {
@@ -82,4 +83,90 @@ fn test_symbol_extra_bits() {
     assert_eq!(get_dist_symbol_extra_bits(0), 0);
     assert_eq!(get_dist_symbol_extra_bits(4), 1);
     assert_eq!(get_dist_symbol_extra_bits(29), 13);
+}
+
+#[test]
+fn test_dist_lookups_valid_range_round_trip() {
+    assert_eq!(get_dist_symbol(0), 0);
+    assert_eq!(get_dist_extra_bits(0), 0);
+    assert_eq!(get_dist_extra_bits_value(0), 0);
+
+    for dist in 1..=WINDOW_SIZE {
+        let sym = get_dist_symbol(dist);
+        let extra = get_dist_extra_bits(dist);
+        let val = get_dist_extra_bits_value(dist);
+
+        assert!(sym < 30, "dist {dist} produced out-of-range symbol {sym}");
+        assert_eq!(
+            extra,
+            get_dist_symbol_extra_bits(sym as usize),
+            "dist {dist} extra bits mismatch"
+        );
+        assert!(val < (1u32 << extra), "dist {dist} extra value {val} exceeds {extra} bits");
+
+        let reconstructed = if dist < 5 {
+            sym as usize + 1
+        } else {
+            let l = (sym / 2) as u32;
+            1 + (1usize << l) + ((sym as usize & 1) << (l - 1)) + val as usize
+        };
+        assert_eq!(reconstructed, dist, "dist {dist} failed round-trip");
+    }
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_panics_above_window_size() {
+    let _ = get_dist_extra_bits(WINDOW_SIZE + 1);
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_panics_at_i32_sign_bit() {
+    let _ = get_dist_extra_bits(1usize << 31);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_panics_above_u32_max() {
+    let _ = get_dist_extra_bits((1usize << 32) + 1);
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_value_panics_above_window_size() {
+    let _ = get_dist_extra_bits_value(WINDOW_SIZE + 1);
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_value_panics_at_i32_sign_bit() {
+    let _ = get_dist_extra_bits_value(1usize << 31);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_extra_bits_value_panics_above_u32_max() {
+    let _ = get_dist_extra_bits_value((1usize << 32) + 1);
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_symbol_panics_above_window_size() {
+    let _ = get_dist_symbol(WINDOW_SIZE + 1);
+}
+
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_symbol_panics_at_i32_sign_bit() {
+    let _ = get_dist_symbol(1usize << 31);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[should_panic(expected = "exceeds WINDOW_SIZE")]
+fn test_get_dist_symbol_panics_above_u32_max() {
+    let _ = get_dist_symbol((1usize << 32) + 1);
 }
