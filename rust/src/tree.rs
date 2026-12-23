@@ -34,6 +34,10 @@ struct HuffmanNode {
 }
 
 /// Converts a series of Huffman tree bitlengths, to the bit values of the symbols.
+///
+/// Returns `Err(Error::TooFewMaxBits)` if `maxbits > 32`, any entry in `lengths`
+/// exceeds `maxbits`, or the non-zero bitlengths are over-subscribed (violate
+/// Kraft's inequality, e.g. `[1, 1, 1]` for any `maxbits`).
 pub fn lengths_to_symbols(lengths: &[u32], maxbits: u32, symbols: &mut [u32]) -> Result<(), Error> {
     const MAX_HUFFMAN_BITS: u32 = 32;
     if maxbits > MAX_HUFFMAN_BITS {
@@ -48,8 +52,8 @@ pub fn lengths_to_symbols(lengths: &[u32], maxbits: u32, symbols: &mut [u32]) ->
         *val = 0;
     }
 
-    let mut bl_count = vec![0; (maxbits + 1) as usize];
-    let mut next_code = vec![0; (maxbits + 1) as usize];
+    let mut bl_count = vec![0u64; (maxbits + 1) as usize];
+    let mut next_code = vec![0u64; (maxbits + 1) as usize];
 
     for &len in lengths {
         if len > maxbits {
@@ -58,17 +62,20 @@ pub fn lengths_to_symbols(lengths: &[u32], maxbits: u32, symbols: &mut [u32]) ->
         bl_count[len as usize] += 1;
     }
 
-    let mut code = 0;
+    let mut code: u64 = 0;
     bl_count[0] = 0;
     for bits in 1..=maxbits as usize {
         code = (code + bl_count[bits - 1]) << 1;
+        if code + bl_count[bits] > 1u64 << bits {
+            return Err(Error::TooFewMaxBits);
+        }
         next_code[bits] = code;
     }
 
     for i in 0..n {
         let len = lengths[i] as usize;
         if len != 0 {
-            symbols[i] = next_code[len];
+            symbols[i] = next_code[len] as u32;
             next_code[len] += 1;
         }
     }
