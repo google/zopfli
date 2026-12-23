@@ -12,11 +12,17 @@ const MIN_BLOCK_SIZE: usize = 10;
 /// Finds minimum of function `f(i)` where `i` is in range `start..end` (excluding end).
 /// Uses direct search for small ranges and a recursive sampling strategy for large ranges.
 /// Returns a tuple of `(best_index, min_cost)`.
+///
+/// If `start >= end`, returns `(start, LARGE_FLOAT)` without invoking `f`.
 #[allow(clippy::needless_range_loop)]
 pub fn find_minimum<F>(mut f: F, start: usize, end: usize) -> (usize, f64)
 where
     F: FnMut(usize) -> f64,
 {
+    if start >= end {
+        return (start, LARGE_FLOAT);
+    }
+
     if end - start < DIRECT_SEARCH_LIMIT {
         let mut best = LARGE_FLOAT;
         let mut result = start;
