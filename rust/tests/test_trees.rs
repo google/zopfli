@@ -155,3 +155,81 @@ fn test_lengths_to_symbols_overflow() {
     let res = lengths_to_symbols(&lengths, 32, &mut symbols);
     assert!(res.is_ok() || res.is_err());
 }
+
+#[test]
+fn test_lengths_to_symbols_maxbits_32_complete_tree() {
+    let mut lengths: Vec<u32> = (1..=32).collect();
+    lengths.push(32);
+    let mut symbols = vec![0; lengths.len()];
+
+    assert_eq!(lengths_to_symbols(&lengths, 32, &mut symbols), Ok(()));
+
+    for (i, &sym) in symbols[..31].iter().enumerate() {
+        assert_eq!(sym, (1u32 << (i + 1)) - 2);
+    }
+    assert_eq!(symbols[31], u32::MAX - 1);
+    assert_eq!(symbols[32], u32::MAX);
+}
+
+#[test]
+fn test_lengths_to_symbols_oversubscribed_maxbits_32_rejected() {
+    use zopfli_rs::error::Error;
+
+    let lengths = [1, 1, 32];
+    let mut symbols = [7; 3];
+
+    assert_eq!(lengths_to_symbols(&lengths, 32, &mut symbols), Err(Error::TooFewMaxBits));
+    assert_eq!(symbols, [7; 3]);
+}
+
+#[test]
+fn test_lengths_to_symbols_oversubscribed_code_sum_overflow_rejected() {
+    use zopfli_rs::error::Error;
+
+    let mut lengths = vec![1, 1, 1];
+    lengths.extend(2..=30);
+    lengths.extend([31, 31]);
+    let mut symbols = vec![0; lengths.len()];
+
+    assert_eq!(lengths_to_symbols(&lengths, 32, &mut symbols), Err(Error::TooFewMaxBits));
+}
+
+#[test]
+fn test_lengths_to_symbols_oversubscribed_small_maxbits_rejected() {
+    use zopfli_rs::error::Error;
+
+    let lengths = [1, 1, 1];
+    let mut symbols = [0; 3];
+
+    assert_eq!(lengths_to_symbols(&lengths, 3, &mut symbols), Err(Error::TooFewMaxBits));
+}
+
+#[test]
+fn test_lengths_to_symbols_maxbits_32_complete_shorter_tree() {
+    let lengths = [1, 1];
+    let mut symbols = [99; 2];
+
+    assert_eq!(lengths_to_symbols(&lengths, 32, &mut symbols), Ok(()));
+    assert_eq!(symbols, [0, 1]);
+}
+
+#[test]
+fn test_lengths_to_symbols_zero_maxbits() {
+    use zopfli_rs::error::Error;
+
+    let mut symbols = [9; 2];
+    assert_eq!(lengths_to_symbols(&[0, 0], 0, &mut symbols), Ok(()));
+    assert_eq!(symbols, [0, 0]);
+
+    let mut single = [9; 1];
+    assert_eq!(lengths_to_symbols(&[1], 0, &mut single), Err(Error::TooFewMaxBits));
+}
+
+#[test]
+fn test_lengths_to_symbols_incomplete_tree_maxbits_32() {
+    let lengths = [1, 32];
+    let mut symbols = [0; 2];
+
+    assert_eq!(lengths_to_symbols(&lengths, 32, &mut symbols), Ok(()));
+    assert_eq!(symbols, [0, 1u32 << 31]);
+}

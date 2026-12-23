@@ -44,32 +44,39 @@ pub fn lengths_to_symbols(lengths: &[u32], maxbits: u32, symbols: &mut [u32]) ->
         return Err(Error::SliceLengthMismatch);
     }
 
-    for val in symbols.iter_mut() {
-        *val = 0;
-    }
-
-    let mut bl_count = vec![0; (maxbits + 1) as usize];
-    let mut next_code = vec![0; (maxbits + 1) as usize];
+    let maxbits_usize = maxbits as usize;
+    let mut bl_count = [0usize; MAX_HUFFMAN_BITS as usize + 1];
+    let mut next_code = [0u64; MAX_HUFFMAN_BITS as usize + 1];
 
     for &len in lengths {
         if len > maxbits {
             return Err(Error::TooFewMaxBits);
         }
-        bl_count[len as usize] += 1;
-    }
-
-    let mut code = 0;
-    bl_count[0] = 0;
-    for bits in 1..=maxbits as usize {
-        code = (code + bl_count[bits - 1]) << 1;
-        next_code[bits] = code;
-    }
-
-    for i in 0..n {
-        let len = lengths[i] as usize;
         if len != 0 {
-            symbols[i] = next_code[len];
+            bl_count[len as usize] += 1;
+        }
+    }
+
+    let mut code: u64 = 0;
+    for bits in 1..=maxbits_usize {
+        code <<= 1;
+        next_code[bits] = code;
+
+        let count = u64::try_from(bl_count[bits]).map_err(|_| Error::TooFewMaxBits)?;
+        code = code.checked_add(count).ok_or(Error::TooFewMaxBits)?;
+        if code > (1u64 << bits) {
+            return Err(Error::TooFewMaxBits);
+        }
+    }
+
+    for (slot, &len) in symbols.iter_mut().zip(lengths) {
+        let len = len as usize;
+        if len != 0 {
+            debug_assert!(next_code[len] < (1u64 << len));
+            *slot = next_code[len] as u32;
             next_code[len] += 1;
+        } else {
+            *slot = 0;
         }
     }
 
