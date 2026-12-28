@@ -1,6 +1,7 @@
 //! Unit tests for block splitting helpers.
 
-use zopfli_rs::blocksplitter::split_simple;
+use zopfli_rs::blocksplitter::{find_minimum, split_simple};
+use zopfli_rs::util::LARGE_FLOAT;
 
 #[test]
 fn test_split_simple_basic() {
@@ -32,4 +33,36 @@ fn test_split_simple_step_overflowing_from_nonzero_start() {
 fn test_split_simple_start_near_usize_max() {
     assert_eq!(split_simple(&[0], usize::MAX - 2, usize::MAX, 4), vec![usize::MAX - 2]);
     assert_eq!(split_simple(&[0], usize::MAX - 1, usize::MAX, 1), vec![usize::MAX - 1]);
+}
+
+#[test]
+fn test_find_minimum_start_greater_than_end_returns_empty_without_calling_f() {
+    let mut called = false;
+    let (idx, cost) = find_minimum(
+        |i| {
+            called = true;
+            i as f64
+        },
+        10,
+        5,
+    );
+    assert!(!called);
+    assert_eq!(idx, 10);
+    assert_eq!(cost, LARGE_FLOAT);
+}
+
+#[test]
+fn test_find_minimum_start_equals_end_returns_empty_without_calling_f() {
+    let mut called = false;
+    let (idx, cost) = find_minimum(
+        |i| {
+            called = true;
+            i as f64
+        },
+        5,
+        5,
+    );
+    assert!(!called);
+    assert_eq!(idx, 5);
+    assert_eq!(cost, LARGE_FLOAT);
 }
