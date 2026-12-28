@@ -2,24 +2,34 @@
 
 #![forbid(unsafe_code)]
 
-use crate::util::MIN_LENGTH_SYMBOL;
+use crate::util::{MIN_LENGTH_SYMBOL, WINDOW_SIZE};
 
 const DIST_DIRECT_LIMIT: usize = 5;
 
 /// Gets the amount of extra bits for the given distance, according to the DEFLATE spec.
+///
+/// # Panics
+///
+/// Panics if `dist` exceeds `WINDOW_SIZE` (32768).
 pub const fn get_dist_extra_bits(dist: usize) -> u32 {
     if dist < DIST_DIRECT_LIMIT {
         0
     } else {
+        assert!(dist <= WINDOW_SIZE, "DEFLATE distance exceeds WINDOW_SIZE");
         (31 ^ ((dist - 1) as u32).leading_zeros()) - 1
     }
 }
 
 /// Gets value of the extra bits for the given distance, according to the DEFLATE spec.
+///
+/// # Panics
+///
+/// Panics if `dist` exceeds `WINDOW_SIZE` (32768).
 pub const fn get_dist_extra_bits_value(dist: usize) -> u32 {
     if dist < DIST_DIRECT_LIMIT {
         0
     } else {
+        assert!(dist <= WINDOW_SIZE, "DEFLATE distance exceeds WINDOW_SIZE");
         let l = 31 ^ ((dist - 1) as u32).leading_zeros() as i32;
         let val = (dist as i32 - (1 + (1 << l))) & ((1 << (l - 1)) - 1);
         val as u32
@@ -27,10 +37,15 @@ pub const fn get_dist_extra_bits_value(dist: usize) -> u32 {
 }
 
 /// Gets the symbol for the given distance, according to the DEFLATE spec.
+///
+/// # Panics
+///
+/// Panics if `dist` exceeds `WINDOW_SIZE` (32768).
 pub const fn get_dist_symbol(dist: usize) -> u32 {
     if dist < DIST_DIRECT_LIMIT {
         (dist as u32).saturating_sub(1)
     } else {
+        assert!(dist <= WINDOW_SIZE, "DEFLATE distance exceeds WINDOW_SIZE");
         let l = 31 ^ ((dist - 1) as u32).leading_zeros() as i32;
         let r = (((dist - 1) as i32) >> (l - 1)) & 1;
         (l * 2 + r) as u32
