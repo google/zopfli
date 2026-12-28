@@ -98,3 +98,16 @@ fn test_deflate_splits_at_256kib_macroblock() {
         split_out.len(),
     );
 }
+
+#[test]
+fn test_deflate_negative_numiterations_runs_no_iteration() {
+    let input = b"Hello DEFLATE dynamic tree! Repeat Hello DEFLATE dynamic tree! Again and again!";
+    let deflate_with = |numiterations| {
+        let options = SafeOptions { numiterations, ..SafeOptions::default() };
+        let mut out = Vec::new();
+        let mut bp = 0u8;
+        deflate(&options, BlockType::DynamicTree, true, input, &mut bp, &mut out).unwrap();
+        out
+    };
+    assert_eq!(deflate_with(-1), deflate_with(0));
+}
