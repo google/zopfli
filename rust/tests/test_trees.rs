@@ -132,6 +132,83 @@ fn test_length_limited_code_lengths_errors() {
 }
 
 #[test]
+fn test_length_limited_code_lengths_rejects_over_512_symbols() {
+    use zopfli_rs::error::Error;
+
+    let mut frequencies = vec![0; 513];
+    frequencies[0] = 2;
+    frequencies[512] = 2;
+    let mut bitlengths = vec![0; 513];
+    let res = length_limited_code_lengths(&frequencies, 15, &mut bitlengths);
+    assert_eq!(res, Err(Error::KatajainenCountOverflow));
+}
+
+#[test]
+fn test_length_limited_code_lengths_allows_512_symbols() {
+    let frequencies = vec![1; 512];
+    let mut bitlengths = vec![0; 512];
+    let res = length_limited_code_lengths(&frequencies, 9, &mut bitlengths);
+    assert_eq!(res, Ok(()));
+    assert!(bitlengths.iter().all(|&len| len == 9));
+}
+
+#[test]
+fn test_length_limited_code_lengths_rejects_zero_maxbits() {
+    use zopfli_rs::error::Error;
+
+    let single = vec![10];
+    let mut bitlengths = vec![0; 1];
+    assert_eq!(length_limited_code_lengths(&single, 0, &mut bitlengths), Err(Error::TooFewMaxBits));
+
+    let empty = vec![0; 4];
+    let mut empty_bitlengths = vec![0; 4];
+    assert_eq!(
+        length_limited_code_lengths(&empty, 0, &mut empty_bitlengths),
+        Err(Error::TooFewMaxBits)
+    );
+}
+
+#[test]
+fn test_calculate_bit_lengths_rejects_maxbits_less_than_one() {
+    use zopfli_rs::error::Error;
+
+    let count = vec![10, 10, 10, 10];
+    let mut bitlengths = vec![0; 4];
+    assert_eq!(calculate_bit_lengths(&count, -1, &mut bitlengths), Err(Error::TooFewMaxBits));
+    assert_eq!(calculate_bit_lengths(&count, i32::MIN, &mut bitlengths), Err(Error::TooFewMaxBits));
+
+    let single = vec![10];
+    let mut single_bitlengths = vec![0; 1];
+    assert_eq!(
+        calculate_bit_lengths(&single, 0, &mut single_bitlengths),
+        Err(Error::TooFewMaxBits)
+    );
+
+    let empty = vec![0; 4];
+    let mut empty_bitlengths = vec![0; 4];
+    assert_eq!(calculate_bit_lengths(&empty, 0, &mut empty_bitlengths), Err(Error::TooFewMaxBits));
+}
+
+#[test]
+fn test_calculate_bit_lengths_allows_maxbits_one() {
+    use zopfli_rs::error::Error;
+
+    let single = vec![10];
+    let mut single_bitlengths = vec![0; 1];
+    assert_eq!(calculate_bit_lengths(&single, 1, &mut single_bitlengths), Ok(()));
+    assert_eq!(single_bitlengths, vec![1]);
+
+    let pair = vec![10, 20];
+    let mut pair_bitlengths = vec![0; 2];
+    assert_eq!(calculate_bit_lengths(&pair, 1, &mut pair_bitlengths), Ok(()));
+    assert_eq!(pair_bitlengths, vec![1, 1]);
+
+    let triple = vec![10, 20, 30];
+    let mut triple_bitlengths = vec![0; 3];
+    assert_eq!(calculate_bit_lengths(&triple, 1, &mut triple_bitlengths), Err(Error::TooFewMaxBits));
+}
+
+#[test]
 fn test_lengths_to_symbols_errors() {
     use zopfli_rs::error::Error;
 

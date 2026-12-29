@@ -130,6 +130,9 @@ fn extract_bit_lengths(
     }
 }
 
+// Symbol indices are packed into the low 9 bits of weight during sorting.
+const MAX_SYMBOLS: usize = 512;
+
 /// Outputs minimum-redundancy length-limited code bitlengths for symbols with the
 /// given counts. The bitlengths are limited by maxbits.
 ///
@@ -142,6 +145,12 @@ pub fn length_limited_code_lengths(
     let n = frequencies.len();
     if bitlengths.len() != n {
         return Err(Error::SliceLengthMismatch);
+    }
+    if n > MAX_SYMBOLS {
+        return Err(Error::KatajainenCountOverflow);
+    }
+    if !(1..=32).contains(&maxbits) {
+        return Err(Error::TooFewMaxBits);
     }
 
     for val in bitlengths.iter_mut() {
@@ -157,10 +166,7 @@ pub fn length_limited_code_lengths(
 
     let numsymbols = leaves.len();
 
-    if maxbits < 0
-        || maxbits > 32
-        || (1usize.checked_shl(maxbits as u32).unwrap_or(usize::MAX)) < numsymbols
-    {
+    if (1usize.checked_shl(maxbits as u32).unwrap_or(usize::MAX)) < numsymbols {
         return Err(Error::TooFewMaxBits);
     }
     if numsymbols == 0 {
